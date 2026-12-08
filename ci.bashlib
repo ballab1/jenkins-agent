@@ -113,7 +113,7 @@ function ci::docker_compose()
     local PREVIOUS="$(grep -E '^#PREVIOUS=' project.settings | awk '{print substr($0,11)}')"  # substr($0,10) renmoves '#PREVIOUS='
     eval "PREVIOUS=$($PREVIOUS)"
 
-    docker-compose -f docker-compose.yml build || exit
+    docker compose -f docker-compose.yml build || exit
     docker push "$TARGET" || exit
     if [ "${#PREVIOUS}" -gt 0 ] && [ "$PREVIOUS" != "$TARGET" ]; then
         echo "docker-utilities delete --no_confirm_delete '$PREVIOUS"
@@ -270,7 +270,7 @@ function ci::initialize()
 
 
     if [ "${USE_JQ:-1}" -eq 1 ]; then
-        if [  "$(grep -csE '^\s*dependencies:\s*$' "$PROJECT_SETTINGS")" -lt 1 ]; then
+        if [  "$(grep -csE '^\s*dependencies:\s*$' "$PROJECT_SETTINGS")" -ne 0 ]; then
             PROJECT_JSON="$(grep -E '^\s*[^#]' "$PROJECT_SETTINGS")"
         else
             PROJECT_JSON="$(ci::settings_to_json "$PROJECT_SETTINGS")"
