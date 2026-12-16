@@ -51,12 +51,6 @@ function ci::build_cmd() {
 }
 
 #--------------------------------------------------------------------------------
-function ci::exit_handler() {
-    # ensure we delete any files created
-    [ -f "$DOCKER_SECRET" ] && rm "$DOCKER_SECRET"
-}
-
-#--------------------------------------------------------------------------------
 function ci::build_params() {
     printf '%s \n' \
        '--cache=false' \
@@ -110,10 +104,10 @@ function ci::checkForJQ()
 function ci::docker_compose()
 {
     local TARGET="$(grep -E '^TARGET=' .env | cut -d '=' -f 2 | sed -e "s|'||g")"
-    local PREVIOUS="$(grep -E '^#PREVIOUS=' project.settings | awk '{print substr($0,11)}')"  # substr($0,10) renmoves '#PREVIOUS='
+    local PREVIOUS="$(grep -E '^#PREVIOUS=' "${PROJECT_SETTINGS}" | awk '{print substr($0,11)}')"  # substr($0,10) renmoves '#PREVIOUS='
     eval "PREVIOUS=$($PREVIOUS)"
 
-    docker-compose -f docker-compose.yml build || exit
+    docker compose -f "${CONTEXT}/docker-compose.yml" build || exit
     docker push "$TARGET" || exit
     if [ "${#PREVIOUS}" -gt 0 ] && [ "$PREVIOUS" != "$TARGET" ]; then
         echo "docker-utilities delete --no_confirm_delete '$PREVIOUS"
@@ -122,7 +116,7 @@ function ci::docker_compose()
         docker rmi "$PREVIOUS" ||:
         # update running image
         #shellcheck disable=SC2016
-        local UPDATE_TAG="$(grep -E '^#UPDATE_TAG=' project.settings | awk '{print substr($0,13)}'| sed 's|${TARGET}|'"${TARGET}"'|' )"
+        local UPDATE_TAG="$(grep -E '^#UPDATE_TAG=' "${PROJECT_SETTINGS}" | awk '{print substr($0,13)}'| sed 's|${TARGET}|'"${TARGET}"'|' )"
         echo "$UPDATE_TAG"
         echo "$($UPDATE_TAG)"
     fi
@@ -134,6 +128,12 @@ function ci::die()
 {
     printf 'ERROR: %s\n' "$@" >&2
     exit 1
+}
+
+#--------------------------------------------------------------------------------
+function ci::exit_handler() {
+    # ensure we delete any files created
+    [ -f "$DOCKER_SECRET" ] && rm "$DOCKER_SECRET"
 }
 
 #--------------------------------------------------------------------------------
@@ -152,6 +152,27 @@ function ci::exportParam()
         val="$(grep -E "^${param}[=:]" "$PROJECT_SETTINGS" | sed -E -e 's|[:=]\s*(.*)$|\1|g')"
     fi
     [ "${val:-}" ] && [ "${val:-null}" != 'null' ] && eval "export ${param}=${val}"
+}
+
+#--------------------------------------------------------------------------------
+function ci::gitBranch()
+{
+    local branch=$(git rev-parse --abbrev-ref HEAD)
+    if [ "$branch" = 'HEAD' ]; then
+        local -a branches
+        mapfile -t branches < <(git log -n1 --oneline --decorate | \
+                                sed -e 's/[^\(]*(\([^\)]*\)).*/\1/' -e 's:origin/::g' -e 's:,::g' -e 's|tag:||g' -e 's|HEAD||g' | \
+                                awk '{if(length($0)>0) {print $0}}' RS=' '| \
+                                sort -u | \
+                                awk '{if(length($0)>0) {print $0}}')
+        if [ "${#branches[0]}" -eq 0 ]; then
+            git log -n8 --oneline --graph --abbrev-commit --decorate --all >&2
+            ci::die "***ERROR: failure to determine current branch for $(ci::gitRepoName). Most likely on a detached HEAD"'\n' 'warn'
+        fi
+        branch="${branches[0]}"
+    fi
+    echo "$branch"
+    return 0
 }
 
 #--------------------------------------------------------------------------------
@@ -207,27 +228,6 @@ function ci::getReplaceableParams()
 }
 
 #--------------------------------------------------------------------------------
-function ci::gitBranch()
-{
-    local branch=$(git rev-parse --abbrev-ref HEAD)
-    if [ "$branch" = 'HEAD' ]; then
-        local -a branches
-        mapfile -t branches < <(git log -n1 --oneline --decorate | \
-                                sed -e 's/[^\(]*(\([^\)]*\)).*/\1/' -e 's:origin/::g' -e 's:,::g' -e 's|tag:||g' -e 's|HEAD||g' | \
-                                awk '{if(length($0)>0) {print $0}}' RS=' '| \
-                                sort -u | \
-                                awk '{if(length($0)>0) {print $0}}')
-        if [ "${#branches[0]}" -eq 0 ]; then
-            git log -n8 --oneline --graph --abbrev-commit --decorate --all >&2
-            ci::die "***ERROR: failure to determine current branch for $(ci::gitRepoName). Most likely on a detached HEAD"'\n' 'warn'
-        fi
-        branch="${branches[0]}"
-    fi
-    echo "$branch"
-    return 0
-}
-
-#--------------------------------------------------------------------------------
 function ci::gitRepoName()
 {
   basename "$(git remote get-url origin)"
@@ -264,13 +264,14 @@ function ci::initialize()
         done
         [ "${PROJECT_SETTINGS:-}" ] || ci::die "No PROJECT_SETTINGS defined or unable to locate $PROJECT_SETTINGS"
         export CONTEXT
+        export PROJECT_SETTINGS
     fi
     ci::checkForJQ
 
 
 
     if [ "${USE_JQ:-1}" -eq 1 ]; then
-        if [  "$(grep -csE '^\s*dependencies:\s*$' "$PROJECT_SETTINGS")" -lt 1 ]; then
+        if [  "$(grep -csE '^\s*(env)|(dependencies):\s*$' "$PROJECT_SETTINGS")" -eq 0 ]; then
             PROJECT_JSON="$(grep -E '^\s*[^#]' "$PROJECT_SETTINGS")"
         else
             PROJECT_JSON="$(ci::settings_to_json "$PROJECT_SETTINGS")"
