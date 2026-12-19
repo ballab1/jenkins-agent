@@ -6,8 +6,8 @@ LABEL Version="1.0"
 LABEL Description="java agent with basic support for creating other containers"
 
 # Set the environments
-ENV LANG en_US.UTF-8
-ENV LANGUAGE en_US.UTF-8
+ENV LANG=en_US.UTF-8
+ENV LANGUAGE=en_US.UTF-8
 
 
 WORKDIR /tmp
@@ -21,7 +21,7 @@ RUN apk add --no-cache ca-certificates gcc git java-common jq kubectl libffi-dev
     && mkdir -p /usr/local/share/ca-certificates/ \
     && cp *.crt /usr/local/share/ca-certificates/ \
     && pip install --no-cache-dir -r /tmp/requirements.txt --break-system-packages \
-    && chmod +x /usr/bin/build.sh /usr/bin/update-yaml.sh /usr/bin/debugBashScript \
+    && chmod +x /usr/bin/invoke.sh /usr/bin/update-dependencies.sh /usr/bin/debugBashScript \
     && rm /tmp/*
 
 RUN update-ca-certificates -f \
