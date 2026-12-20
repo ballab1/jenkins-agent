@@ -16,3 +16,10 @@ env:
   USER_ID: "$(getent passwd $UID|awk '{split($0, arr, \":\"); print arr[3] \":\" arr[4]}')"
   FROM_BASE: "${DOCKER_REGISTRY}docker.io/${CONTAINER_NAME:?}:${BASE_TAG}"
   TARGET: "${DOCKER_REGISTRY}${DEV_TEAM}/${CONTAINER_NAME:?}/${BASE_TAG}:${CONTAINER_TAG:-latest}"
+
+dependencies:
+    BUILD_VERSION:
+      - repo:  'https://github.com/ballab1/jenkins-agent.git'
+        files:
+            - 'kaniko_agent.yml'
+

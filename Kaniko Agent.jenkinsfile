@@ -1,0 +1,54 @@
+@Library('jenkins-sharedlibs')_
+
+def image = null;
+
+pipeline {
+    agent {
+        kubernetes {
+            cloud projectCloud()
+            defaultContainer 'jnlp'
+            yamlFile 'KubernetesTestPod.yaml'
+            showRawYaml(false)
+        }
+    }
+
+    environment {
+        DOCKER_CREDENTIALS_ID = '1a69cdbb-be20-4bde-b30a-87ef9b2db969'
+    }
+
+    options {
+        buildDiscarder(logRotator(numToKeepStr: '5', daysToKeepStr: '10'))
+        timestamps()
+        ansiColor('xterm')
+    }
+
+    stages {
+        stage('Setup environment') {
+            steps {
+                container(name: 'jnlp') {
+                    sh './invoke.sh create_env'
+                    script {
+                        paramsFrom('.env', [ 'DOCKER_REGISTRY', 'TARGET' ])
+                    }
+                }
+            }
+        }
+
+        stage('Build Image') {
+            steps {
+                container(name: 'kaniko', shell: '/busybox/sh') {
+                    sh '''
+                          echo "DOCKER_REGISTRY: ${DOCKER_REGISTRY},  DOCKER_IMAGE: ${TARGET}"
+                          ./invoke.sh kaniko
+                       '''
+                }
+            }
+        }
+    }
+
+    post {
+        always {
+            kafkaBuildReporter()
+        }
+    }
+}
