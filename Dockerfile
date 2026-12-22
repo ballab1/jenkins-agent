@@ -12,7 +12,7 @@ ENV LANGUAGE=en_US.UTF-8
 
 WORKDIR /tmp
 USER root
-COPY *.sh *.bashlib debugBashScript /usr/bin/
+COPY usr /
 COPY requirements.txt /tmp/
 
 RUN apk add --no-cache ca-certificates gcc git java-common jq kubectl libffi-dev librdkafka-dev musl-dev python3 py3-pip \

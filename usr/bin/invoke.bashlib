@@ -10,7 +10,7 @@ KANIKO_IMAGE="${DOCKER_REGISTRY}gcr.io/kaniko-project/executor:v1.24.0.debug"
 #--------------------------------------------------------------------------------
 function invoke::build_args() {
 
-    local -r context="${1:-${CONTEXT}/.env}"
+    local -r context="${1:-$ENV_FILE}"
 
     sed -E -e 's|^([^#=]+)=.*$|\1|' -e '/^(\s*#.*)*$/d' "$context" | \
     while read -r param; do
@@ -30,13 +30,14 @@ function invoke::build_cmd() {
 
         printf '%s \n' 'docker run ' \
                        '--rm' \
-                       "--volume '${WORKSPACE}:${WORKSPACE}'" \
-                       "--user '0:$GID'"
+                       "--volume '$(pwd):$(pwd)'"
         if [ -f ~/.docker/config.json ]; then
             cp ~/.docker/config.json "$DOCKER_SECRET"
+            chmod 666 "$DOCKER_SECRET"
             printf '%s \n' "--volume '${DOCKER_SECRET}:/kaniko/.docker/config.json:ro'"
         fi
-        printf '%s \n' "'${KANIKO_IMAGE}'"
+        printf '%s \n' "--user '0:$GID'" \
+                       "'${KANIKO_IMAGE}'"
     fi
 }
 
@@ -47,9 +48,9 @@ function invoke::build_params() {
        '--insecure' \
        '--skip-tls-verify' \
        '--verbosity info' \
-       "--context 'dir://$WORKSPACE'" \
+       "--context 'dir://$(pwd)'" \
        "--destination '$TARGET'" \
-       "--dockerfile '$CONTEXT/Dockerfile'" \
+       "--dockerfile '${WORKSPACE}/Dockerfile'" \
        '--insecure' \
        '--insecure-pull' \
        "--label 'container.build.time=$CONTAINER_BUILD_TIME'" \
@@ -84,7 +85,7 @@ function invoke::checkForJQ()
 function invoke::cmdline() {
     {
         invoke::build_cmd "${1:-$DOCKER}"
-        invoke::build_args "${2:-${CONTEXT}/.env}"
+        invoke::build_args "${2:-$ENV_FILE}"
         invoke::build_params
     }  | awk '{a[NR]=$0} END{print a[1]" \\"; for(i=2;i<NR;i++)print "  "a[i]" \\"; if(NR>1)print "  "a[NR]}'  2>&1
 }
@@ -93,7 +94,7 @@ function invoke::cmdline() {
 function invoke::docker_compose()
 {
     #shellcheck disable=SC2155
-    local TARGET="$(grep -E '^TARGET=' .env | cut -d '=' -f 2 | sed -e "s|'||g")"
+    local TARGET="$(grep -E '^TARGET=' "$ENV_FILE" | cut -d '=' -f 2 | sed -e "s|'||g")"
     #shellcheck disable=SC2155
     local PREVIOUS="$(grep -E '^#PREVIOUS=' "${PROJECT_SETTINGS}" | awk '{print substr($0,11)}')"  # substr($0,10) renmoves '#PREVIOUS='
     eval "PREVIOUS=$($PREVIOUS)"
@@ -125,7 +126,9 @@ function invoke::die()
 #--------------------------------------------------------------------------------
 function invoke::exit_handler() {
     # ensure we delete any files created
-    [ -f "$DOCKER_SECRET" ] && rm "$DOCKER_SECRET"
+#    [ -f "$DOCKER_SECRET" ] && rm "$DOCKER_SECRET"
+#    [ -f "${WORKSPACE}/build_args" ] && rm "${WORKSPACE}/build_args"
+    return 0
 }
 
 #--------------------------------------------------------------------------------
@@ -144,6 +147,13 @@ function invoke::exportParam()
         val="$(grep -E "^${param}[=:]" "$PROJECT_SETTINGS" | sed -E -e 's|[:=]\s*(.*)$|\1|g')"
     fi
     [ "${val:-}" ] && [ "${val:-null}" != 'null' ] && eval "export ${param}=${val}"
+}
+
+#--------------------------------------------------------------------------------
+function invoke::fingerprint()
+{
+    echo '<.. TBD: calculate from git tree and ENV ..>'
+    return 0
 }
 
 #--------------------------------------------------------------------------------
@@ -242,7 +252,7 @@ function invoke::initialize()
     declare -i USE_JQ
     export DEP_JSON ENV_JSON USE_JQ
     #shellcheck disable=SC2155
-    export ROOT_DIR="$(git rev-parse --show-toplevel)"
+    export GIT_PROJECT_DIR="$(git rev-parse --show-toplevel)"
     #shellcheck disable=SC2155
     export PROGRAM_DIR="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
     #shellcheck disable=SC2155
@@ -256,7 +266,7 @@ function invoke::initialize()
 
     if [ -z "${PROJECT_SETTINGS:-}" ]; then
         for CONTEXT in '.' 'ci' '..'; do
-            PROJECT_SETTINGS="${ROOT_DIR}/${CONTEXT}/project.settings"
+            PROJECT_SETTINGS="${CONTEXT}/project.settings"
             [ -f "$PROJECT_SETTINGS" ] && break
             unset PROJECT_SETTINGS
         done
@@ -276,7 +286,8 @@ function invoke::initialize()
             [ "$PROJECT_JSON" ] || invoke::die "Unable to read $PROJECT_SETTINGS - perhaps it is not a valid YAML or ini file."
         fi
 
-        ENV_JSON="$(grep -E '^\s*[^#]' "$PROJECT_SETTINGS")"
+        unset ENV_JSON
+        source "$PROJECT_SETTINGS"
 
     else
         USE_JQ="$(invoke::checkForJQ)"
@@ -294,27 +305,23 @@ function invoke::initialize()
         fi
     fi
 
-
-    if [ -z "${WORKSPACE}" ]; then
-        if [ "$DOCKER" = 'native' ]; then
-            WORKSPACE="$PROGRAM_DIR"
-        else
-            WORKSPACE="$(readlink -f "$(pwd)")"
-        fi
-        [ "$(basename "$WORKSPACE")" = 'ci' ] && WORKSPACE="$(dirname "$WORKSPACE")"
-    fi
-    # remove any trailing backslash
-    WORKSPACE="${WORKSPACE%/}"
-    cd "$WORKSPACE" ||:
+    # workspace is where our project.settings is located
+    export WORKSPACE="$(readlink -f "$(dirname "$PROJECT_SETTINGS")")"
+    WORKSPACE="${WORKSPACE%/}"    # remove any trailing backslash
 
     #shellcheck disable=SC2155
-    export DOCKER_SECRET=${WORKSPACE}/.secret.json
+    export DOCKER_SECRET="${WORKSPACE}/.secret.json"
+    [ -e "$DOCKER_SECRET" ] && rm "$DOCKER_SECRET"
     #shellcheck disable=SC2155
     export HOSTNAME="$(hostname -f)"
     #shellcheck disable=SC2155
     export WORK_DIR='/usr/local/service'
+    #shellcheck disable=SC2155
+    export ENV_FILE="${WORKSPACE}/.env"
+    export BUILD_ARGS="${WORKSPACE}/.build.args"
+    [ -e "$BUILD_ARGS" ] && rm "$BUILD_ARGS"
 
-    readonly CONTEXT DOCKER_SECRET GID HOSTNAME HOST_IPS PROGRAM_DIR PROGRAM_NAME PROJECT_SETTINGS ROOT_DIR WORK_DIR WORKSPACE
+    readonly BUILD_ARGS CONTEXT DOCKER_SECRET ENV_FILE GID GIT_PROJECT_DIR HOSTNAME HOST_IPS PROGRAM_DIR PROGRAM_NAME PROJECT_SETTINGS WORK_DIR WORKSPACE
 }
 
 #--------------------------------------------------------------------------------
@@ -354,8 +361,7 @@ function invoke::set_dot_env()
         invoke::exportParam "$param"
     done
 
-    local envFile="${PROGRAM_DIR}/.env"
-    [ -w "$envFile" ] || envFile='.env'
+    # populate "$ENV_FILE"
     {
         # read definitions from $PROJECT_SETTINGS
         for param in $(printf '%s\n' "${params[@]}" "${env_params[@]}" "${replaceables[@]}"| sort -u); do
@@ -375,7 +381,7 @@ function invoke::set_dot_env()
                 case "$param" in
                     CONTAINER_BUILD_HOST)      val="$(hostname -f)";;
                     CONTAINER_BUILD_TIME)      val="$(date +%Y-%m-%d\\T%H:%M:%S.%N\\Z -u)";;
-                    CONTAINER_FINGERPRINT)     val='<.. TBD: calculate from git tree and ENV ..>';;
+                    CONTAINER_FINGERPRINT)     val="$(invoke::fingerprint)";;
                     CONTAINER_GIT_COMMIT)      val="$(git rev-parse HEAD)";;
                     CONTAINER_GIT_REFS)        val="$(git log -n 1 --pretty=%d HEAD | sed 's/[^\(]*(\([^\)]*\)).*/\1/')";;
                     CONTAINER_GIT_URL)         val="$(git config --get remote.origin.url)";;
@@ -404,9 +410,9 @@ function invoke::set_dot_env()
             fi
         done
 
-    }  > "$envFile"
+    }  > "$ENV_FILE"
 
-    echo "Updated: $envFile"
+    echo "Updated: $ENV_FILE"
     return 0
 }
 

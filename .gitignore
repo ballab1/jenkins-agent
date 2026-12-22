@@ -1,6 +1,6 @@
 archive
-.secret.json
-kaniko.args
-*.log
+**/.secret.json
+**/.build.args
+**/*.log
 **/.env
 **/DOCKER_SECRET

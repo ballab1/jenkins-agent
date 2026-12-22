@@ -3,9 +3,6 @@
 #--------------------------------------------------------------------------------
 function main()
 {
-    local -r build_args="${ROOT_DIR}/build.args"
-    [ -e "$build_args" ] && rm "$build_args"
-
     local -r longopts='help,kaniko,docker_compose,create_env,update_dependencies'
     local -r shortopts='hkdeu'
     local params="$(getopt --longoptions "${longopts}" --options "${shortopts}" --name "$PROGRAM_NAME" -- "$@")" || usage $?
@@ -19,19 +16,16 @@ function main()
                 shift 1
                 ;;
             -k|kaniko)
-                if [ ! -e "${PROGRAM_DIR}/.env" ]; then
-                   invoke::set_dot_env
-                else
-                   source "${CONTEXT}/.env"
-                fi
-                (invoke::cmdline 'native' "${PROGRAM_DIR}/.env"  2>&1) | tee "$build_args"
+                [ ! -e "$ENV_FILE" ] && invoke::set_dot_env
+                source "$ENV_FILE" 2>/dev/null
+                invoke::cmdline 'native' "$ENV_FILE" | tee "$BUILD_ARGS"
                 shift 1
-                source "$build_args"
+                source "$BUILD_ARGS"
                 exit
                 ;;
             -d|docker_compose)
-                [ ! -e "${PROGRAM_DIR}/.env" ] && invoke::set_dot_env
-                invoke::docker_compose 2>&1 | tee "${ROOT_DIR}/docker-compose.log"
+                [ ! -e "ENV_FILE" ] && invoke::set_dot_env
+                invoke::docker_compose 2>&1 | tee "${WORKSPACE}/docker-compose.log"
                 shift 1
                 exit
                 ;;
@@ -77,11 +71,7 @@ function usage()
 
 PGM_DIR="$(dirname "$(which "$0")")"
 
-if [ -e invoke.bashlib ]; then
-  source invoke.bashlib
-elif [ -e ci/invoke.bashlib ]; then
-  source ci/invoke.bashlib
-elif [ "${PGM_DIR:-}" ] && [ -e "${PGM_DIR}/invoke.bashlib" ]; then
+if [ "${PGM_DIR:-}" ] && [ -e "${PGM_DIR}/invoke.bashlib" ]; then
   source "${PGM_DIR}/invoke.bashlib"
 else
   echo 'cannot execute this script from current directory'

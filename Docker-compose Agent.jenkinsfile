@@ -36,6 +36,7 @@ pipeline {
         stage('Push Image') {
             steps {
                 script {
+                    def image = docker.image(env.TARGET)
                     docker.withRegistry("https://${env.DOCKER_REGISTRY}", "${env.DOCKER_CREDENTIALS_ID}") {
                         image.push()
                     }
