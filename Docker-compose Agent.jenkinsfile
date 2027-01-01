@@ -1,42 +1,36 @@
 @Library('jenkins-sharedlibs')_
 
-def props = null;
-def image = null;
-
 pipeline {
-    agent { label 's3.ubuntu.home' }
+    agent { label 'docker' }
 
     environment {
         DOCKER_CREDENTIALS_ID = '1a69cdbb-be20-4bde-b30a-87ef9b2db969'
+        INVOKE = '/home/bobb/.bin/utilities/invoke.sh '
     }
 
     options {
         buildDiscarder(logRotator(numToKeepStr: '5', daysToKeepStr: '10'))
         timestamps()
+        timeout(activity: true, time: 30, unit: 'MINUTES')
         ansiColor('xterm')
     }
 
     stages {
-        stage('Setup environment') {
-            steps {
-                sh './invoke.sh create_env'
-                script {
-                    paramsFrom('.env', [ 'DOCKER_REGISTRY', 'TARGET' ])
-                }
-            }
-        }
-
         stage('Build Image') {
             steps {
+                sh env.INVOKE + 'docker_compose'
+                script {
+                    envParamsFrom('.env', [ 'DOCKER_REGISTRY', 'TARGET' ])
+                }
                 echo "DOCKER_REGISTRY: ${env.DOCKER_REGISTRY},  DOCKER_IMAGE: ${env.TARGET}"
-                sh './invoke.sh docker_compose'
             }
         }
 
         stage('Push Image') {
             steps {
                 script {
-                    docker.withRegistry("https://${env.DOCKER_REGISTRY}", "${env.DOCKER_CREDENTIALS_ID}") {
+                    def image = docker.image(env.TARGET)
+                    docker.withRegistry("https://${env.DOCKER_REGISTRY}", env.DOCKER_CREDENTIALS_ID) {
                         image.push()
                     }
                 }

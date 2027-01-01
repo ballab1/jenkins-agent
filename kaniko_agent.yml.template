@@ -1,16 +1,20 @@
----
-
 apiVersion: v1
 kind: Pod
 metadata:
   namespace: jenkins
   labels:
-      run: jnlp
-      app: executors
+    run: jnlp
+    app: executors
+    jenkins-label: POD_LABEL
 spec:
+  hostAliases:
+  - ip: "10.3.1.10"
+    hostnames:
+    - "s3.ubuntu.home"
   containers:
     - name: jnlp
       image: registry.ubuntu.home/alpine/jenkins/inbound-agent/3396.ve02b_5cde31b_2-5-alpine-jdk25:${BUILD_VERSION}
+      imagePullPolicy: Always
       resources:
         limits:
           cpu: 1
@@ -18,12 +22,32 @@ spec:
         requests:
           cpu: 1
           memory: 2Gi
-      imagePullPolicy: Always
+      securityContext:
+          runAsUser: 1000
       stdin: true
       tty: true
       volumeMounts:
-        - mountPath: /home/jenkins
-          name: sharedvolume
+        - mountPath: /home/jenkins/agent
+          name: workspace-volume
+    - name: builder
+      image: registry.ubuntu.home/alpine/build_container:dev
+      imagePullPolicy: Always
+      command:
+        - /busybox/cat
+      resources:
+        limits:
+          cpu: 1
+          memory: 1Gi
+        requests:
+          cpu: 1
+          memory: 1Gi
+      securityContext:
+          runAsUser: 1000
+      stdin: true
+      tty: true
+      volumeMounts:
+      - name: workspace-volume
+        mountPath: /home/jenkins/agent
     - name: kaniko
       image: registry.ubuntu.home/gcr.io/kaniko-project/executor:v1.24.0.debug
       command:
@@ -37,9 +61,9 @@ spec:
           memory: 8Gi
       tty: true
       volumeMounts:
-        - mountPath: /home
-          name: sharedvolume
+        - mountPath: /home/jenkins/agent
+          name: workspace-volume
   volumes:
-    - name: sharedvolume
+    - name: workspace-volume
       emptyDir: {}
 

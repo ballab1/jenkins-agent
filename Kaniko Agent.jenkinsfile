@@ -1,34 +1,35 @@
 @Library('jenkins-sharedlibs')_
 
-def image = null;
-
 pipeline {
     agent {
         kubernetes {
             cloud projectCloud()
             defaultContainer 'jnlp'
-            yamlFile 'KubernetesTestPod.yaml'
+            yamlFile 'kaniko.agent.yaml'
             showRawYaml(false)
         }
     }
 
     environment {
-        DOCKER_CREDENTIALS_ID = '1a69cdbb-be20-4bde-b30a-87ef9b2db969'
+        INVOKE = '/home/bobb/.bin/utilities/invoke.sh '
     }
 
     options {
         buildDiscarder(logRotator(numToKeepStr: '5', daysToKeepStr: '10'))
         timestamps()
+        timeout(activity: true, time: 30, unit: 'MINUTES')
         ansiColor('xterm')
     }
 
     stages {
         stage('Setup environment') {
             steps {
-                container(name: 'jnlp') {
-                    sh './invoke.sh create_env'
+                container(name: 'builder') {
+                    sh env.INVOKE + 'kaniko'
+                    stash name: 'kaniko-build-args', includes: '**/.build.args'
                     script {
-                        paramsFrom('.env', [ 'DOCKER_REGISTRY', 'TARGET' ])
+                        envParamsFrom('.env', [ 'DOCKER_REGISTRY', 'TARGET' ])
+                        echo "DOCKER_REGISTRY: ${env.DOCKER_REGISTRY},  DOCKER_IMAGE: ${env.TARGET}"
                     }
                 }
             }
@@ -37,9 +38,10 @@ pipeline {
         stage('Build Image') {
             steps {
                 container(name: 'kaniko', shell: '/busybox/sh') {
+                    unstash 'kaniko-build-args'
                     sh '''
-                          echo "DOCKER_REGISTRY: ${DOCKER_REGISTRY},  DOCKER_IMAGE: ${TARGET}"
-                          ./invoke.sh kaniko
+                        chmod 755 .build.args
+                        ./.build.args
                        '''
                 }
             }
@@ -49,6 +51,9 @@ pipeline {
     post {
         always {
             kafkaBuildReporter()
+        }
+        cleanup {
+            deleteDir()
         }
     }
 }

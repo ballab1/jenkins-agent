@@ -22,8 +22,8 @@ spec:
       stdin: true
       tty: true
       volumeMounts:
-        - mountPath: /home/jenkins
-          name: sharedvolume
+        - mountPath: /home/jenkins/agent
+          name: workspace-volume
     - name: kaniko
       image: registry.ubuntu.home/gcr.io/kaniko-project/executor:v1.24.0.debug
       command:
@@ -37,9 +37,9 @@ spec:
           memory: 8Gi
       tty: true
       volumeMounts:
-        - mountPath: /home
-          name: sharedvolume
+        - mountPath: /home/jenkins/agent
+          name: workspace-volume
   volumes:
-    - name: sharedvolume
+    - name: workspace-volume
       emptyDir: {}
 
